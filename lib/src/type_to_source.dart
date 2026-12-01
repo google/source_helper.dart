@@ -33,19 +33,22 @@ String typeToSource(DartType type, {required LibraryElement library}) =>
 
 final class _TypeWriter {
   final LibraryElement _library;
+  final _typeParameterNames = <TypeParameterElement, String>{};
 
   _TypeWriter(this._library);
 
   String write(DartType type) {
     if (type.alias case final alias?) {
       if (_reference(alias.element) case final name?) {
-        final unaliased = alias.element.instantiate(
-          typeArguments: alias.typeArguments,
-          nullabilitySuffix: NullabilitySuffix.none,
-        );
         final suffix =
             type.nullabilitySuffix == NullabilitySuffix.question &&
-                unaliased.nullabilitySuffix != NullabilitySuffix.question
+                alias.element
+                        .instantiate(
+                          typeArguments: alias.typeArguments,
+                          nullabilitySuffix: NullabilitySuffix.none,
+                        )
+                        .nullabilitySuffix !=
+                    NullabilitySuffix.question
             ? '?'
             : '';
         return '$name${_typeArguments(alias.typeArguments)}$suffix';
@@ -57,7 +60,12 @@ final class _TypeWriter {
             '${_typeArguments(type.typeArguments)}'
             '${_suffix(type.nullabilitySuffix)}',
       TypeParameterType() =>
-        '${type.element.name}${_suffix(type.nullabilitySuffix)}',
+        '${_typeParameterNames[type.element] ?? type.element.name}'
+            '${_suffix(type.nullabilitySuffix)}',
+      DynamicType() => _reference(type.element) ?? 'dynamic',
+      NeverType() =>
+        '${_reference(type.element) ?? 'Never'}'
+            '${_suffix(type.nullabilitySuffix)}',
       RecordType() => _record(type),
       FunctionType() => _function(type),
       _ => type.getDisplayString(),
@@ -66,19 +74,26 @@ final class _TypeWriter {
 
   /// How [_library] refers to [element]: `Name`, `prefix.Name`, or `null` if
   /// it cannot.
-  String? _reference(Element element) {
-    if (element.name case final name?) {
+  String? _reference(Element? element) {
+    if (element?.name case final name?) {
       final fragment = _library.firstFragment;
       if (fragment.scope.lookup(name).getter == element) {
         return name;
       }
-      for (final prefix in fragment.prefixes) {
+      for (final prefix in fragment.prefixes.where(_isUsablePrefix)) {
         if (prefix.scope.lookup(name).getter == element) {
           return '${prefix.name}.$name';
         }
       }
     }
     return null;
+  }
+
+  bool _isUsablePrefix(PrefixElement prefix) {
+    final name = prefix.name;
+    return name != null &&
+        name != '_' &&
+        !prefix.fragments.any((f) => f.isDeferred);
   }
 
   String _typeArguments(List<DartType> arguments) =>
@@ -103,12 +118,18 @@ final class _TypeWriter {
   }
 
   String _function(FunctionType type) {
-    final typeParameters = type.typeParameters.map(
-      (p) => switch (p.bound) {
-        null => p.name!,
-        final bound => '${p.name!} extends ${write(bound)}',
-      },
-    );
+    final typeParameters = type.typeParameters;
+    if (typeParameters.isNotEmpty) {
+      _bindTypeParameters(type);
+    }
+    final renderedTypeParameters = typeParameters
+        .map(
+          (p) => switch (p.bound) {
+            null => _typeParameterNames[p]!,
+            final bound => '${_typeParameterNames[p]!} extends ${write(bound)}',
+          },
+        )
+        .toList();
     final parameters = type.formalParameters;
     final required = parameters
         .where((p) => p.isRequiredPositional)
@@ -128,8 +149,107 @@ final class _TypeWriter {
       if (optional.isNotEmpty) '[${optional.join(', ')}]',
       if (named.isNotEmpty) '{${named.join(', ')}}',
     ];
-    return '${write(type.returnType)} Function'
-        '${typeParameters.isEmpty ? '' : '<${typeParameters.join(', ')}>'}'
+    final typeParamList = renderedTypeParameters.isEmpty
+        ? ''
+        : '<${renderedTypeParameters.join(', ')}>';
+    final result =
+        '${write(type.returnType)} Function$typeParamList'
         '(${parts.join(', ')})${_suffix(type.nullabilitySuffix)}';
+    typeParameters.forEach(_typeParameterNames.remove);
+    return result;
+  }
+
+  void _bindTypeParameters(FunctionType type) {
+    final used = {..._typeParameterNames.values};
+    _collectFunction(type, const {}, used);
+    final siblingNames = {for (final p in type.typeParameters) p.name!};
+    for (final p in type.typeParameters) {
+      final base = p.name!;
+      var name = base;
+      if (used.contains(name)) {
+        var i = 1;
+        while (used.contains('$base$i') || siblingNames.contains('$base$i')) {
+          i++;
+        }
+        name = '$base$i';
+      }
+      used.add(name);
+      _typeParameterNames[p] = name;
+    }
+  }
+
+  void _collectFunction(
+    FunctionType type,
+    Set<TypeParameterElement> bound,
+    Set<String> names,
+  ) {
+    final nested = {...bound, ...type.typeParameters};
+    _collectAll(
+      [
+        type.returnType,
+        ...type.typeParameters.map((p) => p.bound).nonNulls,
+        ...type.formalParameters.map((p) => p.type),
+      ],
+      nested,
+      names,
+    );
+  }
+
+  void _collectAll(
+    Iterable<DartType> types,
+    Set<TypeParameterElement> bound,
+    Set<String> names,
+  ) {
+    for (final type in types) {
+      _collectNames(type, bound, names);
+    }
+  }
+
+  void _collectNames(
+    DartType type,
+    Set<TypeParameterElement> bound,
+    Set<String> names,
+  ) {
+    if (type.alias case final alias?) {
+      if (_reference(alias.element) case final ref?) {
+        _addLeadingIdentifier(names, ref);
+        _collectAll(alias.typeArguments, bound, names);
+        return;
+      }
+    }
+    switch (type) {
+      case InterfaceType():
+        _addLeadingIdentifier(
+          names,
+          _reference(type.element) ?? type.element.name,
+        );
+        _collectAll(type.typeArguments, bound, names);
+      case TypeParameterType() when !bound.contains(type.element):
+        _addLeadingIdentifier(
+          names,
+          _typeParameterNames[type.element] ?? type.element.name,
+        );
+      case DynamicType() || NeverType():
+        _addLeadingIdentifier(names, _reference(type.element));
+      case RecordType():
+        _collectAll(
+          [
+            ...type.positionalFields.map((f) => f.type),
+            ...type.namedFields.map((f) => f.type),
+          ],
+          bound,
+          names,
+        );
+      case FunctionType():
+        _collectFunction(type, bound, names);
+      case _:
+        break;
+    }
+  }
+
+  void _addLeadingIdentifier(Set<String> names, String? reference) {
+    if (reference == null) return;
+    final dot = reference.indexOf('.');
+    names.add(dot == -1 ? reference : reference.substring(0, dot));
   }
 }
