@@ -30,6 +30,7 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 Future<ResolvedLibraryResult> resolveSource(
   String source, {
   Map<String, String> extraFiles = const {},
+  bool allowDiagnostics = false,
 }) async {
   final dir = Directory.systemTemp.createTempSync('source_helper_test_');
   addTearDown(() => dir.delete(recursive: true));
@@ -51,9 +52,13 @@ Future<ResolvedLibraryResult> resolveSource(
     throw StateError('Could not resolve the fixture: $result');
   }
 
-  final diagnostics = result.units.expand((u) => u.diagnostics).toList();
-  if (diagnostics.isNotEmpty) {
-    throw StateError('The fixture has diagnostics:\n${diagnostics.join('\n')}');
+  if (!allowDiagnostics) {
+    final diagnostics = result.units.expand((u) => u.diagnostics).toList();
+    if (diagnostics.isNotEmpty) {
+      throw StateError(
+        'The fixture has diagnostics:\n${diagnostics.join('\n')}',
+      );
+    }
   }
 
   return result;

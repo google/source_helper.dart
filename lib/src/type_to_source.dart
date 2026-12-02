@@ -26,16 +26,25 @@ import 'package:analyzer/dart/element/type.dart';
 /// the aliased type is written instead, which is what happens for a private
 /// alias, or one that is not imported, on an inherited member.
 ///
-/// A declaration that [library] cannot refer to at all is written with its
-/// bare name.
-String typeToSource(DartType type, {required LibraryElement library}) =>
-    _TypeWriter(library).write(type);
+/// If a declaration (including `dynamic` or `Never` when hidden from
+/// `dart:core`) cannot be referred to in [library], [onUnresolvable] is called
+/// with that [Element] and its return value is used as the type name; if
+/// [onUnresolvable] is omitted, an [UnsupportedError] is thrown.
+///
+/// Throws an [UnsupportedError] for an [InvalidType].
+String typeToSource(
+  DartType type, {
+  required LibraryElement library,
+  String Function(Element)? onUnresolvable,
+}) => _TypeWriter(library, onUnresolvable).write(type);
 
 final class _TypeWriter {
   final LibraryElement _library;
+  final String Function(Element)? _onUnresolvable;
   final _typeParameterNames = <TypeParameterElement, String>{};
+  final _unresolvableNames = <Element, String>{};
 
-  _TypeWriter(this._library);
+  _TypeWriter(this._library, this._onUnresolvable);
 
   String write(DartType type) {
     if (type.alias case final alias?) {
@@ -56,26 +65,48 @@ final class _TypeWriter {
     }
     return switch (type) {
       InterfaceType() =>
-        '${_reference(type.element) ?? type.element.name}'
+        '${_resolve(type.element)}'
             '${_typeArguments(type.typeArguments)}'
             '${_suffix(type.nullabilitySuffix)}',
       TypeParameterType() =>
         '${_typeParameterNames[type.element] ?? type.element.name}'
             '${_suffix(type.nullabilitySuffix)}',
-      DynamicType() => _reference(type.element) ?? 'dynamic',
+      DynamicType() => _resolve(type.element!),
       NeverType() =>
-        '${_reference(type.element) ?? 'Never'}'
+        '${_resolve(type.element!)}'
             '${_suffix(type.nullabilitySuffix)}',
       RecordType() => _record(type),
       FunctionType() => _function(type),
+      InvalidType() => throw UnsupportedError(
+        'Cannot write source for an InvalidType.',
+      ),
+      // VoidType (and any other DartType without declarations).
       _ => type.getDisplayString(),
     };
   }
 
+  /// Returns how [_library] refers to [element], or delegates to
+  /// [_onUnresolvable] (throwing [UnsupportedError] by default).
+  String _resolve(Element element) =>
+      _reference(element) ?? _unresolvable(element);
+
+  String _unresolvable(Element element) {
+    if (_onUnresolvable case final callback?) {
+      return _unresolvableNames[element] ??= callback(element);
+    }
+    final source = switch (element.library?.uri) {
+      final uri? => ' from `$uri`',
+      null => '',
+    };
+    throw UnsupportedError(
+      'Cannot refer to `${element.displayName}`$source in `${_library.uri}`.',
+    );
+  }
+
   /// How [_library] refers to [element]: `Name`, `prefix.Name`, or `null` if
   /// it cannot.
-  String? _reference(Element? element) {
-    if (element?.name case final name?) {
+  String? _reference(Element element) {
+    if (element.name case final name?) {
       final fragment = _library.firstFragment;
       if (fragment.scope.lookup(name).getter == element) {
         return name;
@@ -219,18 +250,15 @@ final class _TypeWriter {
     }
     switch (type) {
       case InterfaceType():
-        _addLeadingIdentifier(
-          names,
-          _reference(type.element) ?? type.element.name,
-        );
+        _addLeadingIdentifier(names, _resolve(type.element));
         _collectAll(type.typeArguments, bound, names);
       case TypeParameterType() when !bound.contains(type.element):
         _addLeadingIdentifier(
           names,
-          _typeParameterNames[type.element] ?? type.element.name,
+          _typeParameterNames[type.element] ?? type.element.name!,
         );
       case DynamicType() || NeverType():
-        _addLeadingIdentifier(names, _reference(type.element));
+        _addLeadingIdentifier(names, _resolve(type.element!));
       case RecordType():
         _collectAll(
           [
@@ -247,8 +275,7 @@ final class _TypeWriter {
     }
   }
 
-  void _addLeadingIdentifier(Set<String> names, String? reference) {
-    if (reference == null) return;
+  void _addLeadingIdentifier(Set<String> names, String reference) {
     final dot = reference.indexOf('.');
     names.add(dot == -1 ? reference : reference.substring(0, dot));
   }

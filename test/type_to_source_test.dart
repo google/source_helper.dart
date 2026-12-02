@@ -39,6 +39,8 @@ typedef Box<T> = T;
 
 class Shadowed {}
 
+class Unimported {}
+
 abstract class Fields<T extends num> {
   abstract int plain;
   abstract String? nullable;
@@ -114,6 +116,7 @@ class Base {
   Ints? inherited;
   _PrivateInts? privateAliasField;
   Unimported? unimportedField;
+  late void Function<custom>(custom, Unimported) unimportedFn;
 }
 
 class GenericBase<T> {
@@ -200,13 +203,62 @@ void main() {
       expect(typeToSource(inherited.type, library: library), 'List<int>?');
     });
 
-    test('a class that is not imported falls back to its bare name', () {
-      final unimported = library
+    test(
+      'an unimported class throws by default even when a local class has the '
+      'same name, and delegates to onUnresolvable when provided',
+      () {
+        final unimported = library
+            .cls('Sub')
+            .supertype!
+            .element
+            .getField('unimportedField')!;
+        expect(
+          () => typeToSource(unimported.type, library: library),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('`Unimported`'), contains('base.dart')),
+            ),
+          ),
+        );
+
+        final seen = <Element>[];
+        expect(
+          typeToSource(
+            unimported.type,
+            library: library,
+            onUnresolvable: (e) {
+              seen.add(e);
+              return 'custom.${e.name}';
+            },
+          ),
+          'custom.Unimported?',
+        );
+        expect(seen, [unimported.type.element]);
+      },
+    );
+
+    test('onUnresolvable is called once per element and avoids FunctionType '
+        'prefix shadowing', () {
+      final unimportedFn = library
           .cls('Sub')
           .supertype!
           .element
-          .getField('unimportedField')!;
-      expect(typeToSource(unimported.type, library: library), 'Unimported?');
+          .getField('unimportedFn')!;
+      var callCount = 0;
+      expect(
+        typeToSource(
+          unimportedFn.type,
+          library: library,
+          onUnresolvable: (e) {
+            callCount++;
+            return 'custom.${e.name}';
+          },
+        ),
+        'void Function<custom1>(custom1, custom.Unimported)',
+      );
+      expect(callCount, 1);
     });
 
     test('the result depends on the library it is written for', () {
@@ -331,9 +383,17 @@ final useWildcard = 1.wildcardValue;
         extraFiles: {'other.dart': _other},
       )).element;
       expect(
+        () => typeToSource(
+          libWithFallback.cls('C').field('other').type,
+          library: libDeferredOnly,
+        ),
+        throwsUnsupportedError,
+      );
+      expect(
         typeToSource(
           libWithFallback.cls('C').field('other').type,
           library: libDeferredOnly,
+          onUnresolvable: (e) => e.name!,
         ),
         'Other<int>',
       );
@@ -341,6 +401,7 @@ final useWildcard = 1.wildcardValue;
         typeToSource(
           libWithFallback.cls('C').field('alias').type,
           library: libDeferredOnly,
+          onUnresolvable: (e) => e.name!,
         ),
         'List<Other<int>>?',
       );
@@ -389,27 +450,80 @@ abstract class C {
       },
     );
 
-    test(
-      'falls back to bare dynamic and Never when hidden from dart:core',
-      () async {
-        final hiddenLib = (await resolveSource('''
+    test('throws by default and calls onUnresolvable when dynamic or Never is '
+        'hidden from dart:core', () async {
+      final hiddenLib = (await resolveSource('''
 import 'dart:core' hide dynamic, Never;
 ''')).element;
-        expect(
-          typeToSource(
-            library.cls('Fields').field('dynamicType').type,
-            library: hiddenLib,
+      expect(
+        () => typeToSource(
+          library.cls('Fields').field('dynamicType').type,
+          library: hiddenLib,
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('`dynamic`'),
           ),
-          'dynamic',
-        );
-        expect(
-          typeToSource(
-            library.cls('Fields').field('nullableNeverType').type,
-            library: hiddenLib,
+        ),
+      );
+      expect(
+        () => typeToSource(
+          library.cls('Fields').field('nullableNeverType').type,
+          library: hiddenLib,
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('`Never`'),
           ),
-          'Never?',
-        );
-      },
-    );
+        ),
+      );
+      expect(
+        typeToSource(
+          library.cls('Fields').field('dynamicType').type,
+          library: hiddenLib,
+          onUnresolvable: (e) => e.name!,
+        ),
+        'dynamic',
+      );
+      expect(
+        typeToSource(
+          library.cls('Fields').field('nullableNeverType').type,
+          library: hiddenLib,
+          onUnresolvable: (e) => e.name!,
+        ),
+        'Never?',
+      );
+    });
+
+    test('throws UnsupportedError for InvalidType', () async {
+      final invalidLib = (await resolveSource('''
+abstract class Bad {
+  abstract NoSuchType field;
+}
+''', allowDiagnostics: true)).element;
+      final badType = invalidLib.cls('Bad').field('field').type;
+      expect(
+        () => typeToSource(badType, library: invalidLib),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('InvalidType'),
+          ),
+        ),
+      );
+      expect(
+        () => typeToSource(
+          badType,
+          library: invalidLib,
+          onUnresolvable: (e) => e.name!,
+        ),
+        throwsUnsupportedError,
+      );
+    });
   });
 }

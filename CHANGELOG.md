@@ -1,8 +1,9 @@
 ## 1.5.0-wip
 
 - Add `typeToSource`, which returns Dart source for a `DartType` that is valid in
-  a given library: it adds import prefixes, and writes a type alias by name
-  only when the library can refer to it.
+  a given library: it adds import prefixes, writes a type alias by name only when
+  the library can refer to it, and throws `UnsupportedError` (or calls
+  `onUnresolvable`) for unresolvable declarations.
 
 ## 1.4.0
 
