@@ -24,12 +24,22 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 ///
 /// Safe to call from `setUpAll`: the directory is removed by a tear-down
 /// registered for the enclosing group.
-Future<ResolvedLibraryResult> resolveSource(String source) async {
+///
+/// [extraFiles] maps file names to the source of other libraries to create
+/// next to the fixture, so that it can import them.
+Future<ResolvedLibraryResult> resolveSource(
+  String source, {
+  Map<String, String> extraFiles = const {},
+  bool allowDiagnostics = false,
+}) async {
   final dir = Directory.systemTemp.createTempSync('source_helper_test_');
   addTearDown(() => dir.delete(recursive: true));
 
   const fileName = 'fixture.dart';
   await d.file(fileName, source).create(dir.path);
+  for (final MapEntry(:key, :value) in extraFiles.entries) {
+    await d.file(key, value).create(dir.path);
+  }
   final path = '${dir.path}${Platform.pathSeparator}$fileName';
 
   final collection = AnalysisContextCollection(includedPaths: [dir.path]);
@@ -42,9 +52,13 @@ Future<ResolvedLibraryResult> resolveSource(String source) async {
     throw StateError('Could not resolve the fixture: $result');
   }
 
-  final diagnostics = result.units.expand((u) => u.diagnostics).toList();
-  if (diagnostics.isNotEmpty) {
-    throw StateError('The fixture has diagnostics:\n${diagnostics.join('\n')}');
+  if (!allowDiagnostics) {
+    final diagnostics = result.units.expand((u) => u.diagnostics).toList();
+    if (diagnostics.isNotEmpty) {
+      throw StateError(
+        'The fixture has diagnostics:\n${diagnostics.join('\n')}',
+      );
+    }
   }
 
   return result;
