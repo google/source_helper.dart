@@ -1,4 +1,4 @@
-## 1.5.0-wip
+## 1.5.0
 
 - Add `typeToSource`, which returns Dart source for a `DartType` that is valid in
   a given library: it adds import prefixes, writes a type alias by name only when
