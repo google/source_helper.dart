@@ -91,6 +91,7 @@ class LocalHost {
 
   static const staticField = 1;
   static int get staticGetter => 2;
+  static set staticSetterOnly(int _) {}
   static int staticMethod() => 3;
   static int _privateStatic() => 4;
 
@@ -174,6 +175,7 @@ class Other<T> {
 
   static const staticField = 1;
   static int get staticGetter => 2;
+  static set staticSetterOnly(int _) {}
   static int staticMethod() => 3;
   // ignore: unused_element
   static int _privateStatic() => 4;
@@ -203,7 +205,11 @@ class _PrivateArg {}
 
 enum GenericEnum<T> {
   intVal<int>(),
-  privateVal<_PrivateArg>(),
+  privateVal<_PrivateArg>();
+
+  const GenericEnum();
+
+  factory GenericEnum.fromIndex(int i) => values[i] as GenericEnum<T>;
 }
 
 enum _HiddenEnum { one, two }
@@ -896,6 +902,7 @@ abstract class Bad {
         otherClass.getGetter('staticGetter')!: 'o.Other.staticGetter',
         otherClass.getMethod('staticMethod')!: 'o.Other.staticMethod',
         otherEnum.getField('intVal')!: 'o.GenericEnum.intVal',
+        otherEnum.getNamedConstructor('fromIndex')!: 'o.GenericEnum.fromIndex',
         otherExt.getMethod('staticExt')!: 'o.OtherNamedExt.staticExt',
       };
       for (final MapEntry(key: el, value: expected) in cases.entries) {
@@ -945,6 +952,15 @@ abstract class Bad {
       final localSetter = library.setters.singleWhere(
         (s) => s.name == 'localSetterOnly',
       );
+      final syntheticTopLevelSetterVar = library.topLevelVariables.singleWhere(
+        (v) => v.name == 'localSetterOnly',
+      );
+      final syntheticStaticSetterField = localHost.getField(
+        'staticSetterOnly',
+      )!;
+      final otherEnum = otherLibrary.enums.singleWhere(
+        (e) => e.name == 'GenericEnum',
+      );
       final typeParam = library.cls('Fields').typeParameters.single;
 
       for (final el in <Element>[
@@ -953,6 +969,9 @@ abstract class Bad {
         localHost.getSetter('instanceSetter')!,
         localHost.getMethod('instanceMethod')!,
         localSetter,
+        syntheticTopLevelSetterVar,
+        syntheticStaticSetterField,
+        otherEnum.unnamedConstructor!,
         localFunctionElement,
         unnamedExt,
         unnamedExt.getMethod('unnamedStaticExt')!,

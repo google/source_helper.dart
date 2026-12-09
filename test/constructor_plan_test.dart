@@ -250,5 +250,19 @@ class Bounded<T extends HiddenBound> {}
         throwsA(isA<InvalidGenerationSourceError>()),
       );
     });
+
+    test(
+      'throws ArgumentError when onUnresolvable is passed without library',
+      () {
+        expect(
+          () => typeParameterListCode(
+            library.cls('Plain'),
+            withBounds: true,
+            onUnresolvable: (e) => e.displayName,
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
   });
 }

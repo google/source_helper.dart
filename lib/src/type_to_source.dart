@@ -298,6 +298,12 @@ final class _TypeWriter {
     required String? Function(Element) resolve,
     required String? Function(Element) unresolvable,
   }) {
+    if (element.enclosingElement is EnumElement && !element.isFactory) {
+      throw UnsupportedError(
+        'Cannot write a source reference for generative enum constructor '
+        '`${element.displayName}`.',
+      );
+    }
     final ctorName = element.name;
     final isUnnamed = ctorName == null || ctorName.isEmpty || ctorName == 'new';
     if (!isUnnamed && element.isPrivate && element.library != _library) {
@@ -335,7 +341,7 @@ final class _TypeWriter {
 
   static bool _isStaticMember(Element element) => switch (element) {
     MethodElement(:final isStatic) => isStatic,
-    FieldElement(:final isStatic) => isStatic,
+    FieldElement(:final isStatic, :final getter) => isStatic && getter != null,
     GetterElement(:final isStatic) => isStatic,
     _ => false,
   };
@@ -343,8 +349,8 @@ final class _TypeWriter {
   static bool _isTopLevelDeclaration(Element element) => switch (element) {
     InterfaceElement() ||
     TypeAliasElement() ||
-    TopLevelFunctionElement() ||
-    TopLevelVariableElement() => true,
+    TopLevelFunctionElement() => true,
+    TopLevelVariableElement(:final getter) => getter != null,
     ExtensionElement(:final name) => name != null,
     _ =>
       element.kind == ElementKind.DYNAMIC || element.kind == ElementKind.NEVER,

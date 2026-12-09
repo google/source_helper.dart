@@ -135,6 +135,13 @@ String typeParameterListCode(
   LibraryElement? library,
   String Function(Element)? onUnresolvable,
 }) {
+  if (library == null && onUnresolvable != null) {
+    throw ArgumentError.value(
+      onUnresolvable,
+      'onUnresolvable',
+      'Cannot specify `onUnresolvable` without `library`.',
+    );
+  }
   if (element.typeParameters.isEmpty) {
     return '';
   }
