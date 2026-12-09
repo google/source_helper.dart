@@ -125,8 +125,9 @@ ConstructorPlan planConstruction(
 ///
 /// When [library] is provided, bounds are formatted with [typeToSource] so
 /// imported prefixes and visible aliases are preserved (passing
-/// [onUnresolvable] through). When [library] is omitted, bounds fall back to
-/// `getDisplayString()`.
+/// [onUnresolvable] through), skipping any prefix or unprefixed name shadowed
+/// by one of [element]'s own type parameters. When [library] is omitted, bounds
+/// fall back to `getDisplayString()`.
 ///
 /// Throws an [ArgumentError] if [onUnresolvable] is provided without [library].
 ///
@@ -147,21 +148,30 @@ String typeParameterListCode(
   if (element.typeParameters.isEmpty) {
     return '';
   }
+  if (!withBounds) {
+    return '<${element.typeParameters.map((t) => t.name!).join(', ')}>';
+  }
 
+  final shadowedNames = library == null
+      ? const <String>{}
+      : element.typeParameters
+            .map((t) => t.name)
+            .whereType<String>()
+            .where((n) => n != '_')
+            .toSet();
   final values = element.typeParameters
       .map((t) {
         final bound = t.bound;
-        if (withBounds && bound != null) {
-          final boundSource = library == null
-              ? bound.getDisplayString()
-              : typeToSource(
-                  bound,
-                  library: library,
-                  onUnresolvable: onUnresolvable,
-                );
-          return '${t.name!} extends $boundSource';
-        }
-        return t.name!;
+        if (bound == null) return t.name!;
+        final boundSource = library == null
+            ? bound.getDisplayString()
+            : writeTypeToSource(
+                bound,
+                library: library,
+                onUnresolvable: onUnresolvable,
+                shadowedNames: shadowedNames,
+              );
+        return '${t.name!} extends $boundSource';
       })
       .join(', ');
   return '<$values>';

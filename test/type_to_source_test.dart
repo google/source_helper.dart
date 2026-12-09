@@ -48,6 +48,12 @@ typedef NeverAlias = Never;
 
 typedef NullableNeverAlias = Never?;
 
+typedef FutureOrNullable = async.FutureOr<int?>;
+
+typedef FutureOrOuterNullable = async.FutureOr<int>?;
+
+typedef FutureOrNonNullable = async.FutureOr<int>;
+
 typedef Box<T> = T;
 
 typedef OuterBox<T> = Box<T>;
@@ -127,6 +133,12 @@ abstract class Fields<T extends num> {
   abstract VoidAlias Function() voidAliasReturn;
   abstract NeverAlias neverAlias;
   abstract NullableNeverAlias nullableNeverAlias;
+  abstract async.FutureOr<int?> futureOrNullable;
+  abstract async.FutureOr<int>? futureOrOuterNullable;
+  abstract async.FutureOr<int> futureOrNonNullable;
+  abstract FutureOrNullable futureOrNullableAlias;
+  abstract FutureOrOuterNullable futureOrOuterNullableAlias;
+  abstract FutureOrNonNullable futureOrNonNullableAlias;
   abstract Box<int?> nullableArgAlias;
   abstract Box<int>? nullableForwardingAlias;
   abstract OuterBox<o.Other<int>>? chainedIdentityAlias;
@@ -714,6 +726,12 @@ abstract class Bad {
         'localAlias': 'Local<int>?',
         'nullableAlias': 'NullableLocal',
         'nullAlias': 'NullAlias',
+        'futureOrNullable': 'async.FutureOr<int?>',
+        'futureOrOuterNullable': 'async.FutureOr<int>?',
+        'futureOrNonNullable': 'async.FutureOr<int>?',
+        'futureOrNullableAlias': 'FutureOrNullable',
+        'futureOrOuterNullableAlias': 'FutureOrOuterNullable',
+        'futureOrNonNullableAlias': 'FutureOrNonNullable?',
         'nullableArgAlias': 'Box<int?>',
         'nullableForwardingAlias': 'Box<int>?',
         'prefixedAlias': 'o.OtherAlias?',
@@ -804,6 +822,12 @@ abstract class Bad {
         'localAlias': 'Local<int>',
         'nullableAlias': 'int',
         'nullAlias': 'NullAlias',
+        'futureOrNullable': 'async.FutureOr<int?>',
+        'futureOrOuterNullable': 'async.FutureOr<int>',
+        'futureOrNonNullable': 'async.FutureOr<int>',
+        'futureOrNullableAlias': 'FutureOrNullable',
+        'futureOrOuterNullableAlias': 'async.FutureOr<int>',
+        'futureOrNonNullableAlias': 'FutureOrNonNullable',
         'nullableArgAlias': 'int',
         'nullableForwardingAlias': 'Box<int>',
         'prefixedAlias': 'o.OtherAlias',
@@ -1145,26 +1169,32 @@ abstract class Bad {
       },
     );
 
-    test('throws UnsupportedError for non-InterfaceType targets', () {
-      final fields = library.cls('Fields');
-      for (final name in [
-        'typeParameter',
-        'dynamicType',
-        'neverType',
-        'voidReturn',
-        'record',
-      ]) {
-        final type = fields.field(name).type;
-        expect(
-          () => staticTargetToSource(type, library: library),
-          throwsUnsupportedError,
-        );
-        expect(
-          () => constructorTargetToSource(type, library: library),
-          throwsUnsupportedError,
-        );
-      }
-    });
+    test(
+      'throws UnsupportedError for non-InterfaceType and FutureOr targets',
+      () {
+        final fields = library.cls('Fields');
+        for (final name in [
+          'typeParameter',
+          'dynamicType',
+          'neverType',
+          'voidReturn',
+          'record',
+          'futureOrNonNullable',
+          'futureOrNullable',
+          'futureOrNonNullableAlias',
+        ]) {
+          final type = fields.field(name).type;
+          expect(
+            () => staticTargetToSource(type, library: library),
+            throwsUnsupportedError,
+          );
+          expect(
+            () => constructorTargetToSource(type, library: library),
+            throwsUnsupportedError,
+          );
+        }
+      },
+    );
   });
 
   group('throwUnresolvableElement', () {

@@ -29,10 +29,12 @@ import 'package:source_gen/source_gen.dart';
 ///
 /// When [nullable] is `null` (the default), [type]'s own nullability is
 /// preserved. When [nullable] is `true`, the outer type is rendered as nullable
-/// without doubling `?` (leaving `dynamic`, `void`, `Null`, and inherently
-/// nullable type aliases unchanged). When [nullable] is `false`, any outer `?`
-/// is omitted, preserving non-nullable type aliases and expanding inherently
-/// nullable type aliases to their non-nullable underlying type.
+/// without doubling `?` (leaving already-nullable types such as `dynamic`,
+/// `void`, `Null`, `FutureOr<int?>`, and nullable type aliases unchanged). When
+/// [nullable] is `false`, any outer `?` is omitted, preserving aliases whose
+/// expanded type has no outer `?` (including `dynamic`, `void`, `Null`, and
+/// `FutureOr<int?>`) and expanding aliases ending in `?` (such as
+/// `typedef Opt = int?;`) to their underlying type without `?`.
 ///
 /// If a declaration (including `dynamic` or `Never` when hidden from
 /// `dart:core`) cannot be referred to in [library], [onUnresolvable] is called
@@ -46,6 +48,19 @@ String typeToSource(
   bool? nullable,
   String Function(Element)? onUnresolvable,
 }) => _TypeWriter(library, onUnresolvable).write(type, nullable: nullable);
+
+/// Package-private entry point for `typeParameterListCode` so bound lookup
+/// skips prefixes and unprefixed names shadowed by declaration type parameters.
+String writeTypeToSource(
+  DartType type, {
+  required LibraryElement library,
+  String Function(Element)? onUnresolvable,
+  Set<String> shadowedNames = const {},
+}) => _TypeWriter(
+  library,
+  onUnresolvable,
+  shadowedNames: shadowedNames,
+).write(type);
 
 /// Returns Dart source referring to [element] that is valid inside [library],
 /// including in its `part` files.
@@ -67,7 +82,10 @@ String typeToSource(
 /// If [element] (or its enclosing declaration) cannot be referred to in
 /// [library], [onUnresolvable] is called with that [Element] and its return
 /// value is used; if [onUnresolvable] is omitted, an [UnsupportedError] is
-/// thrown.
+/// thrown. When a private named constructor or private static member itself is
+/// unresolvable, the return value replaces the entire reference; when only the
+/// enclosing declaration is unresolvable, it replaces the owner name (with
+/// `.member` appended for named constructors and static members).
 String elementToSource(
   Element element, {
   required LibraryElement library,
@@ -92,7 +110,7 @@ String? tryElementToSource(
 /// non-identity type aliases (including aliases to hidden declarations).
 ///
 /// Throws an [UnsupportedError] if [type] (after unwrapping type-parameter
-/// aliases) is not an [InterfaceType].
+/// aliases) is not an [InterfaceType] or is `FutureOr`.
 ///
 /// If the target declaration cannot be referred to in [library],
 /// [onUnresolvable] is called with that [Element]; if [onUnresolvable] is
@@ -113,7 +131,7 @@ String staticTargetToSource(
 /// aliases.
 ///
 /// Throws an [UnsupportedError] if [type] (after unwrapping type-parameter
-/// aliases) is not an [InterfaceType].
+/// aliases) is not an [InterfaceType] or is `FutureOr`.
 ///
 /// If a referenced declaration cannot be referred to in [library],
 /// [onUnresolvable] is called with that [Element]; if [onUnresolvable] is
@@ -131,9 +149,21 @@ String constructorTargetToSource(
 /// referred to in [library], with actionable guidance (private declaration,
 /// shadowed name requiring a prefixed import, or missing import).
 ///
-/// Intended for use as the `onUnresolvable` callback of [typeToSource],
+/// Intended for use from the `onUnresolvable` callback of [typeToSource],
 /// [elementToSource], [staticTargetToSource], [constructorTargetToSource], and
-/// `typeParameterListCode`.
+/// `typeParameterListCode`, for example:
+///
+/// ```dart
+/// typeToSource(
+///   type,
+///   library: library,
+///   onUnresolvable: (e) => throwUnresolvableElement(e, library),
+/// )
+/// ```
+///
+/// Because the return type is [Never], it can also be called directly (for
+/// example,
+/// `tryElementToSource(e, library: lib) ?? throwUnresolvableElement(e, lib)`).
 Never throwUnresolvableElement(Element element, LibraryElement library) {
   final name = element.displayName;
   final source = switch (element.library?.uri) {
@@ -155,10 +185,15 @@ Never throwUnresolvableElement(Element element, LibraryElement library) {
 final class _TypeWriter {
   final LibraryElement _library;
   final String Function(Element)? _onUnresolvable;
+  final Set<String> _shadowedNames;
   final _typeParameterNames = <TypeParameterElement, String>{};
   final _unresolvableNames = <Element, String>{};
 
-  _TypeWriter(this._library, this._onUnresolvable);
+  _TypeWriter(
+    this._library,
+    this._onUnresolvable, {
+    Set<String> shadowedNames = const {},
+  }) : _shadowedNames = shadowedNames;
 
   String write(DartType type, {bool? nullable}) {
     if (type.alias case final alias?) {
@@ -194,7 +229,11 @@ final class _TypeWriter {
   }
 
   String _interfaceType(InterfaceType type, {required bool? nullable}) {
-    final suffix = type.isDartCoreNull
+    final suffix =
+        type.isDartCoreNull ||
+            (nullable == true &&
+                type.nullabilitySuffix != NullabilitySuffix.question &&
+                _library.typeSystem.isNullable(type))
         ? ''
         : _suffix(type.nullabilitySuffix, nullable: nullable);
     return '${_resolve(type.element)}'
@@ -215,20 +254,15 @@ final class _TypeWriter {
       typeArguments: alias.typeArguments,
       nullabilitySuffix: NullabilitySuffix.none,
     );
-    final isAlwaysNullable =
-        instantiated is DynamicType ||
-        instantiated is VoidType ||
-        (instantiated is InterfaceType && instantiated.isDartCoreNull);
     final hasQuestion =
         instantiated.nullabilitySuffix == NullabilitySuffix.question;
-    if (nullable == false && hasQuestion && !isAlwaysNullable) {
-      // Inherently nullable alias (e.g. `typedef Opt = int?;`): fall through
-      // to write the non-nullable underlying type.
+    if (nullable == false && hasQuestion) {
+      // Alias expands to a `T?` type (e.g. `typedef Opt = int?;`): fall through
+      // to write the underlying type without the outer `?`.
       return null;
     }
     final wantQuestion =
-        !isAlwaysNullable &&
-        !hasQuestion &&
+        !_library.typeSystem.isNullable(instantiated) &&
         (nullable ?? type.nullabilitySuffix == NullabilitySuffix.question);
     final suffix = wantQuestion ? '?' : '';
     return '$name${_typeArguments(alias.typeArguments)}$suffix';
@@ -236,7 +270,7 @@ final class _TypeWriter {
 
   String writeTarget(DartType type, {required bool includeTypeArguments}) {
     final unwrapped = _unwrapTypeParameterAlias(type);
-    if (unwrapped is! InterfaceType) {
+    if (unwrapped is! InterfaceType || unwrapped.isDartAsyncFutureOr) {
       final action = includeTypeArguments
           ? 'invoke a constructor on'
           : 'access static members on';
@@ -401,7 +435,8 @@ final class _TypeWriter {
     if (target == null) return null;
     if (element.name case final name?) {
       final fragment = _library.firstFragment;
-      if (fragment.scope.lookup(name).getter == target) {
+      if (!_shadowedNames.contains(name) &&
+          fragment.scope.lookup(name).getter == target) {
         return name;
       }
       for (final prefix in fragment.prefixes.where(_isUsablePrefix)) {
@@ -417,6 +452,7 @@ final class _TypeWriter {
     final name = prefix.name;
     return name != null &&
         name != '_' &&
+        !_shadowedNames.contains(name) &&
         !prefix.fragments.any((f) => f.isDeferred);
   }
 
