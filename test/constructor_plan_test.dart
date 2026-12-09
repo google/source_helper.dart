@@ -196,5 +196,198 @@ void main() {
         '<T extends Object?>',
       );
     });
+
+    test('qualifies prefixed bounds when library is provided', () async {
+      final scoped = (await resolveSource(
+        '''
+import 'dep.dart' as dep;
+
+class Bounded<T extends dep.Bound, S extends dep.Box<T>> {}
+''',
+        extraFiles: {
+          'dep.dart': '''
+class Bound {}
+class Box<T> {}
+''',
+        },
+      )).element;
+
+      final bounded = scoped.cls('Bounded');
+      expect(
+        typeParameterListCode(bounded, withBounds: true, library: scoped),
+        '<T extends dep.Bound, S extends dep.Box<T>>',
+      );
+      expect(
+        typeParameterListCode(bounded, withBounds: false, library: scoped),
+        '<T, S>',
+      );
+    });
+
+    test('forwards onUnresolvable for unresolvable bounds', () async {
+      final dep = (await resolveSource(
+        '''
+import 'hidden.dart';
+
+class Bounded<T extends HiddenBound> {}
+''',
+        extraFiles: {'hidden.dart': 'class HiddenBound {}'},
+      )).element;
+      final consumer = (await resolveSource('class Empty {}')).element;
+      final bounded = dep.cls('Bounded');
+
+      expect(
+        () =>
+            typeParameterListCode(bounded, withBounds: true, library: consumer),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => typeParameterListCode(
+          bounded,
+          withBounds: true,
+          library: consumer,
+          onUnresolvable: (e) => throwUnresolvableElement(e, consumer),
+        ),
+        throwsA(isA<InvalidGenerationSourceError>()),
+      );
+    });
+
+    test(
+      'throws ArgumentError when onUnresolvable is passed without library',
+      () {
+        expect(
+          () => typeParameterListCode(
+            library.cls('Plain'),
+            withBounds: true,
+            onUnresolvable: (e) => e.displayName,
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
+
+    test('avoids bounds shadowed by class type parameter names', () async {
+      final shadowed = (await resolveSource(
+        '''
+import 'dep.dart' as o;
+o.Dep<o.Other<int>>? field;
+''',
+        extraFiles: {
+          'dep.dart': '''
+class Other<T> {}
+class Dep<o extends Other> {}
+''',
+        },
+      )).element;
+      final depFromShadowed = shadowed.firstFragment.importedLibraries
+          .singleWhere((l) => l.getClass('Dep') != null)
+          .cls('Dep');
+
+      expect(
+        () => typeParameterListCode(
+          depFromShadowed,
+          withBounds: true,
+          library: shadowed,
+        ),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => typeParameterListCode(
+          depFromShadowed,
+          withBounds: true,
+          library: shadowed,
+          onUnresolvable: (e) => throwUnresolvableElement(e, shadowed),
+        ),
+        throwsA(isA<InvalidGenerationSourceError>()),
+      );
+      expect(
+        typeParameterListCode(
+          depFromShadowed,
+          withBounds: false,
+          library: shadowed,
+        ),
+        '<o>',
+      );
+
+      final fallback = (await resolveSource(
+        '''
+import 'dep.dart' as o;
+import 'dep.dart' as o2;
+o.Dep<o2.Other<int>>? field;
+''',
+        extraFiles: {
+          'dep.dart': '''
+class Other<T> {}
+class Dep<o extends Other> {}
+''',
+        },
+      )).element;
+      final depFromFallback = fallback.firstFragment.importedLibraries
+          .singleWhere((l) => l.getClass('Dep') != null)
+          .cls('Dep');
+      expect(
+        typeParameterListCode(
+          depFromFallback,
+          withBounds: true,
+          library: fallback,
+        ),
+        '<o extends o2.Other<dynamic>>',
+      );
+
+      // Unprefixed bound name shadowed by a type parameter falls back to a
+      // non-shadowed prefix (or throws when none exists).
+      final unprefixedFallback = (await resolveSource(
+        '''
+import 'a.dart';
+import 'a.dart' as a2;
+import 'dep2.dart';
+Dep2<a2.T>? field;
+T? otherField;
+''',
+        extraFiles: {
+          'a.dart': 'class T {}',
+          'dep2.dart': '''
+import 'a.dart' as a;
+class Dep2<T extends a.T> {}
+''',
+        },
+      )).element;
+      final dep2 = unprefixedFallback.firstFragment.importedLibraries
+          .singleWhere((l) => l.getClass('Dep2') != null)
+          .cls('Dep2');
+      expect(
+        typeParameterListCode(
+          dep2,
+          withBounds: true,
+          library: unprefixedFallback,
+        ),
+        '<T extends a2.T>',
+      );
+
+      final unprefixedOnly = (await resolveSource(
+        '''
+import 'a.dart';
+import 'dep2.dart';
+Dep2<T>? field;
+''',
+        extraFiles: {
+          'a.dart': 'class T {}',
+          'dep2.dart': '''
+import 'a.dart' as a;
+class Dep2<T extends a.T> {}
+''',
+        },
+      )).element;
+      final dep2Only = unprefixedOnly.firstFragment.importedLibraries
+          .singleWhere((l) => l.getClass('Dep2') != null)
+          .cls('Dep2');
+      expect(
+        () => typeParameterListCode(
+          dep2Only,
+          withBounds: true,
+          library: unprefixedOnly,
+        ),
+        throwsUnsupportedError,
+      );
+    });
   });
 }

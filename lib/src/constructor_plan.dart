@@ -15,6 +15,8 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:source_gen/source_gen.dart';
 
+import 'type_to_source.dart';
+
 /// Returns the constructor of [element] named [name]; `''` selects the
 /// unnamed constructor.
 ///
@@ -121,22 +123,55 @@ ConstructorPlan planConstruction(
 /// Returns the type parameter list of [element] as Dart source: `<T, S>` or,
 /// with [withBounds], `<T extends num, S>`.
 ///
+/// When [library] is provided, bounds are formatted with [typeToSource] so
+/// imported prefixes and visible aliases are preserved (passing
+/// [onUnresolvable] through), skipping any prefix or unprefixed name shadowed
+/// by one of [element]'s own type parameters. When [library] is omitted, bounds
+/// fall back to `getDisplayString()`.
+///
+/// Throws an [ArgumentError] if [onUnresolvable] is provided without [library].
+///
 /// Returns `''` when [element] has no type parameters.
 String typeParameterListCode(
   InterfaceElement element, {
   required bool withBounds,
+  LibraryElement? library,
+  String Function(Element)? onUnresolvable,
 }) {
+  if (library == null && onUnresolvable != null) {
+    throw ArgumentError.value(
+      onUnresolvable,
+      'onUnresolvable',
+      'Cannot specify `onUnresolvable` without `library`.',
+    );
+  }
   if (element.typeParameters.isEmpty) {
     return '';
   }
+  if (!withBounds) {
+    return '<${element.typeParameters.map((t) => t.name!).join(', ')}>';
+  }
 
+  final shadowedNames = library == null
+      ? const <String>{}
+      : element.typeParameters
+            .map((t) => t.name)
+            .whereType<String>()
+            .where((n) => n != '_')
+            .toSet();
   final values = element.typeParameters
       .map((t) {
         final bound = t.bound;
-        if (withBounds && bound != null) {
-          return '${t.name!} extends ${bound.getDisplayString()}';
-        }
-        return t.name!;
+        if (bound == null) return t.name!;
+        final boundSource = library == null
+            ? bound.getDisplayString()
+            : writeTypeToSource(
+                bound,
+                library: library,
+                onUnresolvable: onUnresolvable,
+                shadowedNames: shadowedNames,
+              );
+        return '${t.name!} extends $boundSource';
       })
       .join(', ');
   return '<$values>';
