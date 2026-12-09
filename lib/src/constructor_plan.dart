@@ -15,6 +15,8 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:source_gen/source_gen.dart';
 
+import 'type_to_source.dart';
+
 /// Returns the constructor of [element] named [name]; `''` selects the
 /// unnamed constructor.
 ///
@@ -121,10 +123,17 @@ ConstructorPlan planConstruction(
 /// Returns the type parameter list of [element] as Dart source: `<T, S>` or,
 /// with [withBounds], `<T extends num, S>`.
 ///
+/// When [library] is provided, bounds are formatted with [typeToSource] so
+/// imported prefixes and visible aliases are preserved (passing
+/// [onUnresolvable] through). When [library] is omitted, bounds fall back to
+/// `getDisplayString()`.
+///
 /// Returns `''` when [element] has no type parameters.
 String typeParameterListCode(
   InterfaceElement element, {
   required bool withBounds,
+  LibraryElement? library,
+  String Function(Element)? onUnresolvable,
 }) {
   if (element.typeParameters.isEmpty) {
     return '';
@@ -134,7 +143,14 @@ String typeParameterListCode(
       .map((t) {
         final bound = t.bound;
         if (withBounds && bound != null) {
-          return '${t.name!} extends ${bound.getDisplayString()}';
+          final boundSource = library == null
+              ? bound.getDisplayString()
+              : typeToSource(
+                  bound,
+                  library: library,
+                  onUnresolvable: onUnresolvable,
+                );
+          return '${t.name!} extends $boundSource';
         }
         return t.name!;
       })

@@ -196,5 +196,59 @@ void main() {
         '<T extends Object?>',
       );
     });
+
+    test('qualifies prefixed bounds when library is provided', () async {
+      final scoped = (await resolveSource(
+        '''
+import 'dep.dart' as dep;
+
+class Bounded<T extends dep.Bound, S extends dep.Box<T>> {}
+''',
+        extraFiles: {
+          'dep.dart': '''
+class Bound {}
+class Box<T> {}
+''',
+        },
+      )).element;
+
+      final bounded = scoped.cls('Bounded');
+      expect(
+        typeParameterListCode(bounded, withBounds: true, library: scoped),
+        '<T extends dep.Bound, S extends dep.Box<T>>',
+      );
+      expect(
+        typeParameterListCode(bounded, withBounds: false, library: scoped),
+        '<T, S>',
+      );
+    });
+
+    test('forwards onUnresolvable for unresolvable bounds', () async {
+      final dep = (await resolveSource(
+        '''
+import 'hidden.dart';
+
+class Bounded<T extends HiddenBound> {}
+''',
+        extraFiles: {'hidden.dart': 'class HiddenBound {}'},
+      )).element;
+      final consumer = (await resolveSource('class Empty {}')).element;
+      final bounded = dep.cls('Bounded');
+
+      expect(
+        () =>
+            typeParameterListCode(bounded, withBounds: true, library: consumer),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => typeParameterListCode(
+          bounded,
+          withBounds: true,
+          library: consumer,
+          onUnresolvable: (e) => throwUnresolvableElement(e, consumer),
+        ),
+        throwsA(isA<InvalidGenerationSourceError>()),
+      );
+    });
   });
 }

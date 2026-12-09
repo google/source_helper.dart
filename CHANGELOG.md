@@ -1,3 +1,17 @@
+## 1.6.0-wip
+
+- Add `bool? nullable` to `typeToSource` for alias-preserving nullable and
+  non-nullable rendering.
+- Add `elementToSource` and `tryElementToSource` for library-scoped source
+  references to top-level declarations, constructors, and static members
+  (including prefixed functions, constants, and enum values).
+- Add `staticTargetToSource` and `constructorTargetToSource` for `DartType`
+  static member and constructor targets, unwrapping type-parameter aliases.
+- Add `throwUnresolvableElement` to throw an actionable
+  `InvalidGenerationSourceError` from `onUnresolvable`.
+- Add optional `library` and `onUnresolvable` parameters to
+  `typeParameterListCode` for library-scoped generic bounds.
+
 ## 1.5.0
 
 - Add `typeToSource`, which returns Dart source for a `DartType` that is valid in
