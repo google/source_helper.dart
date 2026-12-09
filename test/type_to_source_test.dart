@@ -748,27 +748,27 @@ abstract class Bad {
         );
         expect(
           typeToSource(voidAliasType, library: library, nullable: true),
-          voidAliasType.alias != null ? 'VoidAlias' : 'void',
+          _ifAliased(voidAliasType, 'VoidAlias', 'void'),
         );
         expect(
           typeToSource(voidAliasType, library: library, nullable: false),
-          voidAliasType.alias != null ? 'VoidAlias' : 'void',
+          _ifAliased(voidAliasType, 'VoidAlias', 'void'),
         );
         expect(
           typeToSource(dynAliasType, library: library, nullable: true),
-          dynAliasType.alias != null ? 'DynAlias' : 'dynamic',
+          _ifAliased(dynAliasType, 'DynAlias', 'dynamic'),
         );
         expect(
           typeToSource(dynAliasType, library: library, nullable: false),
-          dynAliasType.alias != null ? 'DynAlias' : 'dynamic',
+          _ifAliased(dynAliasType, 'DynAlias', 'dynamic'),
         );
         expect(
           typeToSource(neverAliasType, library: library, nullable: true),
-          neverAliasType.alias != null ? 'NeverAlias?' : 'Never?',
+          _ifAliased(neverAliasType, 'NeverAlias?', 'Never?'),
         );
         expect(
           typeToSource(neverAliasType, library: library, nullable: false),
-          neverAliasType.alias != null ? 'NeverAlias' : 'Never',
+          _ifAliased(neverAliasType, 'NeverAlias', 'Never'),
         );
         expect(
           typeToSource(
@@ -776,9 +776,7 @@ abstract class Bad {
             library: library,
             nullable: true,
           ),
-          nullableNeverAliasType.alias != null
-              ? 'NullableNeverAlias'
-              : 'Never?',
+          _ifAliased(nullableNeverAliasType, 'NullableNeverAlias', 'Never?'),
         );
         expect(
           typeToSource(
@@ -1272,3 +1270,6 @@ abstract class Bad {
     });
   });
 }
+
+String _ifAliased(DartType type, String aliased, String fallback) =>
+    type.alias != null ? aliased : fallback;

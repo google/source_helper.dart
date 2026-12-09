@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+/// @docImport 'type_to_source.dart';
+library;
+
 import 'package:analyzer/dart/element/element.dart';
 
 extension ExecutableElementExtension on ExecutableElement {
@@ -21,6 +24,9 @@ extension ExecutableElementExtension on ExecutableElement {
   ///
   /// For a top-level function, static method, or named constructor, this is
   /// also the tear-off name.
+  ///
+  /// This name omits import prefixes; use [elementToSource] or
+  /// [tryElementToSource] when generating code inside a specific library.
   ///
   /// Throws an [UnsupportedError] for any other kind of executable, such as an
   /// instance method, a method on an unnamed extension, or a local function.

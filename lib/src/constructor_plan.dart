@@ -128,6 +128,8 @@ ConstructorPlan planConstruction(
 /// [onUnresolvable] through). When [library] is omitted, bounds fall back to
 /// `getDisplayString()`.
 ///
+/// Throws an [ArgumentError] if [onUnresolvable] is provided without [library].
+///
 /// Returns `''` when [element] has no type parameters.
 String typeParameterListCode(
   InterfaceElement element, {
