@@ -713,10 +713,7 @@ abstract class Bad {
         'nonNullableAlias': 'Local<int>?',
         'localAlias': 'Local<int>?',
         'nullableAlias': 'NullableLocal',
-        'dynAlias': 'DynAlias',
         'nullAlias': 'NullAlias',
-        'neverAlias': 'NeverAlias?',
-        'nullableNeverAlias': 'NullableNeverAlias',
         'nullableArgAlias': 'Box<int?>',
         'nullableForwardingAlias': 'Box<int>?',
         'prefixedAlias': 'o.OtherAlias?',
@@ -728,21 +725,68 @@ abstract class Bad {
         });
       }
 
-      test('nullable: true on void and VoidAlias omits `?`', () {
+      test('nullable overrides on dynamic, void, and Never aliases', () {
+        // Older analyzer versions drop `DartType.alias` on singleton
+        // `dynamic`, `void`, and `Never` types; assert alias preservation when
+        // analyzer exposes it and underlying type rendering otherwise.
+        final fields = library.cls('Fields');
         final voidType =
-            (library.cls('Fields').field('voidReturn').type as FunctionType)
-                .returnType;
+            (fields.field('voidReturn').type as FunctionType).returnType;
         final voidAliasType =
-            (library.cls('Fields').field('voidAliasReturn').type
-                    as FunctionType)
-                .returnType;
+            (fields.field('voidAliasReturn').type as FunctionType).returnType;
+        final dynAliasType = fields.field('dynAlias').type;
+        final neverAliasType = fields.field('neverAlias').type;
+        final nullableNeverAliasType = fields.field('nullableNeverAlias').type;
+
         expect(
           typeToSource(voidType, library: library, nullable: true),
           'void',
         );
         expect(
+          typeToSource(voidType, library: library, nullable: false),
+          'void',
+        );
+        expect(
           typeToSource(voidAliasType, library: library, nullable: true),
-          'VoidAlias',
+          voidAliasType.alias != null ? 'VoidAlias' : 'void',
+        );
+        expect(
+          typeToSource(voidAliasType, library: library, nullable: false),
+          voidAliasType.alias != null ? 'VoidAlias' : 'void',
+        );
+        expect(
+          typeToSource(dynAliasType, library: library, nullable: true),
+          dynAliasType.alias != null ? 'DynAlias' : 'dynamic',
+        );
+        expect(
+          typeToSource(dynAliasType, library: library, nullable: false),
+          dynAliasType.alias != null ? 'DynAlias' : 'dynamic',
+        );
+        expect(
+          typeToSource(neverAliasType, library: library, nullable: true),
+          neverAliasType.alias != null ? 'NeverAlias?' : 'Never?',
+        );
+        expect(
+          typeToSource(neverAliasType, library: library, nullable: false),
+          neverAliasType.alias != null ? 'NeverAlias' : 'Never',
+        );
+        expect(
+          typeToSource(
+            nullableNeverAliasType,
+            library: library,
+            nullable: true,
+          ),
+          nullableNeverAliasType.alias != null
+              ? 'NullableNeverAlias'
+              : 'Never?',
+        );
+        expect(
+          typeToSource(
+            nullableNeverAliasType,
+            library: library,
+            nullable: false,
+          ),
+          'Never',
         );
       });
 
@@ -761,10 +805,7 @@ abstract class Bad {
         'nonNullableAlias': 'Local<int>',
         'localAlias': 'Local<int>',
         'nullableAlias': 'int',
-        'dynAlias': 'DynAlias',
         'nullAlias': 'NullAlias',
-        'neverAlias': 'NeverAlias',
-        'nullableNeverAlias': 'Never',
         'nullableArgAlias': 'int',
         'nullableForwardingAlias': 'Box<int>',
         'prefixedAlias': 'o.OtherAlias',
