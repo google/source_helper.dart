@@ -1,4 +1,4 @@
-## 1.6.0-wip
+## 1.6.0
 
 - Add `bool? nullable` to `typeToSource` for alias-preserving nullable and
   non-nullable rendering.
